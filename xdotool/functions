@@ -52,6 +52,7 @@ function zsh-notify() {
     type="$1"
     time_elapsed="$(format-time "$2")"
     message=$(<&0)
+    message="${message//$'\n'/ }"
 
     zstyle -s ':notify:' "$type"-sound notification_sound
     zstyle -s ':notify:' "$type"-icon icon
