@@ -28,7 +28,11 @@ _When using `tmux` on Yosemite:_
 
 #### Linux/Other
 
-Install `notify-send` (default*) -- available in [libnotify][libnotify], `xdotool` and `wmctrl`
+Install `notify-send` (default*) -- available in [libnotify][libnotify].
+
+On X11, install `xdotool` and `wmctrl` for focus checking and activating windows, respectively.
+
+On Wayland, focus checking and window activation are supported on KDE Plasma if `kdotool` is installed.
 
 ---
 

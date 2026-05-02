@@ -1,5 +1,22 @@
 # vim: set nowrap filetype=zsh:
-#
+
+# Use kdotool when it is available and we're in KDE Plasma Wayland
+_zsh-notify-should-use-kdotool() {
+    [[ "$WAYLAND_DISPLAY" != '' ]] &&
+        [[ "$XDG_CURRENT_DESKTOP" == 'KDE' ]] &&
+        command -v kdotool > /dev/null 2>&1
+}
+
+_zsh-notify-get-active-window-id() {
+    if _zsh-notify-should-use-kdotool; then
+        kdotool getactivewindow
+    elif command -v xdotool > /dev/null 2>&1; then
+        xdotool getwindowfocus
+    else
+        return 1
+    fi
+}
+
 # is-terminal-active checks if the current window (identified by the window-id
 # stored in zstyle) is active, and exits with 1 if not; it does support TMUX,
 # but doesn't support tabs.
@@ -12,7 +29,12 @@ is-terminal-active() {
     function is-terminal-window-active {
         local active_wid wid
 
-        active_wid=$(xdotool getwindowfocus)
+        active_wid=$(_zsh-notify-get-active-window-id)
+        # Fail = we can't get active window ID. Treat window as always inactive
+        # in this case.
+        if [[ $? != 0 ]]; then
+            return 1
+        fi
 
         zstyle -s ':notify:' window-id wid
 
@@ -92,15 +114,27 @@ function zsh-notify() {
         fi
     fi
 
-    if command -v wmctrl > /dev/null 2>&1; then
-        local wid
+    local wid
+    local activation_method=none
+    if _zsh-notify-should-use-kdotool; then
+        activation_method=kdotool
+    elif command -v wmctrl > /dev/null 2>&1; then
+        activation_method=wmctrl
+    fi
+    if [[ "$activation_method" != 'none' ]]; then
 
         zstyle -s ':notify:' window-id wid
 
         if zstyle -t ':notify:' activate-terminal; then
-            wmctrl -ia $wid
+            case "$activation_method" in
+                wmctrl) wmctrl -ia "$wid" ;;
+                kdotool) kdotool windowactivate "$wid" ;;
+            esac
         elif ! (zstyle -t ':notify:' disable-urgent); then
-            wmctrl -i -r $wid -b add,demands_attention
+            case "$activation_method" in
+                wmctrl) wmctrl -i -r "$wid" -b add,demands_attention ;;
+                kdotool) kdotool windowstate --add DEMANDS_ATTENTION "$wid" ;;
+            esac
         fi
     fi
 }
@@ -128,14 +162,15 @@ function store-window-id() {
     local always_check
     zstyle -b ':notify:' always-check-active-window always_check || true
 
-    # some linux terminals such as gnome-terminal don't set the WINDOWID, so we
-    # check if it's empty. If it's empty or the user explicitly requests it (see
-    # the function documentation for details on why this is needed), we capture
-    # the ID of the window that is _now_ focused. This should be the window of
-    # the terminal used to type the command, as this function is run as a prexec
-    # hook.
-    if [[ -z "$WINDOWID" || "$always_check" == 'yes' ]]; then
-        zstyle ':notify:*' window-id "$(xdotool getwindowfocus)"
+    # WINDOWID is not available for obtaining the ID of the window of our
+    # process in some linux terminals such as gnome-terminal; on Wayland it is
+    # also of no use, as we can't check if it's focused or not. In these cases
+    # (or if the user explicitly requests it, see the function documentation for
+    # details on why this is needed), fall back to using the currently focused
+    # window instead. This should be the window of the terminal used to type the
+    # command, as this function is run as a prexec hook.
+    if [[ -z "$WINDOWID" || "$WAYLAND_DISPLAY" != '' || "$always_check" == 'yes' ]]; then
+        zstyle ':notify:*' window-id "$(_zsh-notify-get-active-window-id)"
     else
         zstyle ':notify:*' window-id "$WINDOWID"
     fi
